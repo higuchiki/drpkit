@@ -900,6 +900,15 @@ def tracks_from_xml(seq_xml):
     return out
 
 
+def _warn(msg):
+    """Write a note to stderr; never fail when the stream cannot encode it (e.g. cp1252 on Windows)."""
+    try:
+        sys.stderr.write(msg + "\n")
+    except UnicodeEncodeError:
+        enc = getattr(sys.stderr, "encoding", None) or "ascii"
+        sys.stderr.write(msg.encode(enc, "backslashreplace").decode(enc) + "\n")
+
+
 def edits_from_drp(path, cmap, mcolors=None):
     mcolors = mcolors or {}
     res = []
@@ -918,7 +927,7 @@ def edits_from_drp(path, cmap, mcolors=None):
                     markers[m.group(2)] = decode_markers(payload, mcolors)
             except ValueError as e:
                 markers[m.group(2)] = None
-                sys.stderr.write("マーカーを読めない（%s）\n" % e)
+                _warn("マーカーを読めない（%s）" % e)
         mp = "".join(z.read(n).decode("utf-8", "replace") for n in z.namelist() if n.endswith("MpFolder.xml"))
         for n in z.namelist():
             if not n.startswith("SeqContainer/"):
@@ -968,7 +977,7 @@ def edits_from_db(path, cmap, mcolors=None):
             except ValueError as e:
                 # None = present but unreadable; only matters when the owner is a timeline's sequence
                 markers[owner] = None
-                sys.stderr.write("マーカーを読めない（%s）\n" % e)
+                _warn("マーカーを読めない（%s）" % e)
                 continue
             if payload is not None and owner not in colors:
                 ms = decode_markers(payload, mcolors)

@@ -31,6 +31,7 @@
 - `read`: built-in FX of unnamed tracks are listed under `@A1`, `@A2`, … (they appeared as separate strips named after their column).
 - `read`: a plugin record that matches no track or bus strip is no longer listed as a strip; it is reported in `orphan_plugin_records` (`read --json`) and at the end of the text output.
 - `read --edits` on a `Project.db`: one unreadable marker record no longer stops the remaining markers from being read.
+- `read_edits` used as a library on Windows: the note about an unreadable marker no longer raises `UnicodeEncodeError` when stderr is not UTF-8.
 
 ### Changed (docs)
 - `SetFades`: values are not always stored. They survived re-import in the first check, but were lost after saving and
