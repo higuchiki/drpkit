@@ -17,6 +17,6 @@ drpkit は同じブロブのうち davinci-resolve-mcp とは別の領域（内�
 
 ## 公式の資料
 
-ありません。Blackmagic Design は `.drp` と `Project.db` の形式を公開していません。スクリプトAPI（`Timeline.AddMarker`・`SetFades`・`SetVoiceIsolationState`・`GetMarkers`・`GetStartFrame`・`ExportProject`）は、**テスト用プロジェクトを作り結果を確かめるためだけに**使いました。drpkit 自体は API を呼びません。
+ありません。Blackmagic Design は `.drp` と `Project.db` の形式を公開していません。スクリプトAPI（`Timeline.AddMarker`・`SetFades`・`SetVoiceIsolationState`・`SetTrackEnable`・`GetMarkers`・`GetStartFrame`・`ExportProject`）は、**テスト用プロジェクトを作り結果を確かめるためだけに**使いました。drpkit 自体は API を呼びません。そのとき手間取った点は [検証](verification.md#scripting-api-notes) にあります。
 
 「DaVinci Resolve」「Fairlight」は Blackmagic Design Pty. Ltd. の商標です。本プロジェクトは Blackmagic Design 社とは無関係で、提携・支援関係はありません。

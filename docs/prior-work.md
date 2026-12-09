@@ -17,6 +17,6 @@ drpkit covers a different area of the same blob than davinci-resolve-mcp — bui
 
 ## Official sources
 
-None. Blackmagic Design does not document the `.drp` or `Project.db` formats. The scripting API (`Timeline.AddMarker`, `SetFades`, `SetVoiceIsolationState`, `GetMarkers`, `GetStartFrame`, `ExportProject`) was used only to **create test projects and check results**; drpkit itself never calls it.
+None. Blackmagic Design does not document the `.drp` or `Project.db` formats. The scripting API (`Timeline.AddMarker`, `SetFades`, `SetVoiceIsolationState`, `SetTrackEnable`, `GetMarkers`, `GetStartFrame`, `ExportProject`) was used only to **create test projects and check results**; drpkit itself never calls it. Pitfalls met on the way: [Verification](verification.md#scripting-api-notes).
 
 “DaVinci Resolve” and “Fairlight” are trademarks of Blackmagic Design Pty. Ltd. This project is not affiliated with, endorsed by, or supported by Blackmagic Design.

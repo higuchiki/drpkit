@@ -36,7 +36,7 @@ Change existing mixer values in a copy of a `.drp`: raw values (to build convers
 drpkit write IN.drp OUT.drp --set 'Track1:0x10d=51996'
 ```
 
-Checked with DaVinci Resolve Studio 21.1.1 (macOS). The free version was checked only as DaVinci Resolve 19.1.3 (build 7) on Windows 11 with Python 3.10.6: reading, `write` and `compose` (see [Verification](verification.md)). Other versions, including the free version of 21.1.1, are untested. drpkit only touches files, never the Resolve application or its scripting API.
+Checked with DaVinci Resolve Studio 21.1.1 (macOS). Resolve Studio 21.2.0.6 (macOS) was used to re-check part of it; one writer value and the saving of zero values differ there (see [Verification](verification.md#studio-212)). The free version was checked only as DaVinci Resolve 19.1.3 (build 7) on Windows 11 with Python 3.10.6: reading, `write` and `compose` (see [Verification](verification.md)). Other versions, including the free version of 21.1.1, are untested. drpkit only touches files, never the Resolve application or its scripting API.
 
 ## What is supported
 
@@ -45,9 +45,9 @@ Checked with DaVinci Resolve Studio 21.1.1 (macOS). The free version was checked
 | Strip basics | fader, mute, solo, pan, routing, bus channel count, strip id | raw cells (`write`) |
 | Built-in EQ / Dynamics | every band / knob converted to UI values | raw cells |
 | Plugins | De-Esser, Vocal Channel, Limiter, Voice Isolation, Dialogue Leveler | kept byte for byte by `compose` |
-| Clips | position, fades, color, keyframes, clip FX | position, source in/out, media, color, fades, clip volume keyframes |
+| Clips | position, fades, color, keyframes, clip FX, clip and track enable state | position, source in/out, media, color, fades, clip volume keyframes |
 | Timeline markers | frame, color (16), name, note, duration | same |
-| Not decoded | track automation lanes, keyframe flags, plugin bypass, bus solo, track-level Dialogue Leveler | |
+| Not decoded | track automation lanes, keyframe flags, plugin bypass, bus pan, track-level Dialogue Leveler | |
 
 Full list with item numbers: [Fairlight model](fairlight-model.md) · open questions: [Unresolved](unresolved.md).
 

@@ -1,6 +1,6 @@
 # .drp and Project.db
 
-Observed with DaVinci Resolve Studio 21.1.1. Nothing here comes from official documentation.
+Observed with DaVinci Resolve Studio 21.1.1. Part of it was re-checked with Resolve Studio 21.2.0.6 (macOS); see [Verification](verification.md#studio-212). Nothing here comes from official documentation.
 
 A Resolve project exists in two forms that hold the same records:
 

@@ -8,7 +8,7 @@ Read and edit DaVinci Resolve project files **without opening Resolve**: `.drp` 
 
 **Documentation (full specification, English / 日本語): https://higuchiki.github.io/drpkit/**
 
-Checked with DaVinci Resolve Studio 21.1.1 (macOS). The free version was checked only as DaVinci Resolve 19.1.3 (build 7) on Windows 11 with Python 3.10.6: reading, `write` and `compose` (see [Verification](https://higuchiki.github.io/drpkit/verification/)). Other versions, including the free version of 21.1.1, are untested. drpkit only touches files, never the Resolve application or its scripting API.
+Checked with DaVinci Resolve Studio 21.1.1 (macOS). Resolve Studio 21.2.0.6 (macOS) was used to re-check part of it; one writer value and the saving of zero values differ there (see [Verification](https://higuchiki.github.io/drpkit/verification/#studio-212)). The free version was checked only as DaVinci Resolve 19.1.3 (build 7) on Windows 11 with Python 3.10.6: reading, `write` and `compose` (see [Verification](https://higuchiki.github.io/drpkit/verification/)). Other versions, including the free version of 21.1.1, are untested. drpkit only touches files, never the Resolve application or its scripting API.
 
 > **Unofficial.** This project is not affiliated with, endorsed by, or supported by Blackmagic Design. "DaVinci Resolve" and "Fairlight" are trademarks of Blackmagic Design Pty. Ltd. The file format was worked out by observation and may change in any Resolve release.
 
@@ -128,13 +128,13 @@ drpkit write IN.drp --dump-item 0x10d
 
 Every written cell is re-read and compared; the output is created only if exactly the requested cells changed. Never point it at a project you care about.
 
-`write` changes items that already exist in the mixer tables; it does not add new items or plugins. `--eq-freq NAME:BAND=HZ` accepts whole Hz only and writes the frequency together with its knob and range items. Resolve can change a value on import (in the free version 19.1.3, 17 of 18 tested frequencies came back exactly; 1399 Hz on a bus band 5 became 1392 Hz, also when entered in the UI), so import, export again and run `--verify-eq`. A matching stored value is not a guarantee of the sound: the EQ type and the compressor Mix change the actual level in ways that are not simply proportional. Details: [CLI](https://higuchiki.github.io/drpkit/cli/#drpkit-write) and [Verification](https://higuchiki.github.io/drpkit/verification/).
+`write` changes items that already exist in the mixer tables; it does not add new items or plugins. `--eq-freq NAME:BAND=HZ` accepts whole Hz only and writes the frequency together with its knob and range items. Resolve can change a value on import (in the free version 19.1.3, 17 of 18 tested frequencies came back exactly; 1399 Hz on a bus band 5 became 1392 Hz, also when entered in the UI), so import, export again and run `--verify-eq`. In Resolve Studio 21.2.0.6 a band 1 frequency written with `--set` (160 Hz) came back as 70 Hz; the cause is not known. A matching stored value is not a guarantee of the sound: the EQ type and the compressor Mix change the actual level in ways that are not simply proportional. Details: [CLI](https://higuchiki.github.io/drpkit/cli/#drpkit-write) and [Verification](https://higuchiki.github.io/drpkit/verification/).
 
 ## What is supported
 
 | Area | Read | Write / compose | Not decoded |
 |---|---|---|---|
-| Strip basics | fader (tracks, buses), pre-dynamics gain, mute, solo, pan on/off, pan L/R, track selection (UI state), output connected, output bus, bus channel count, strip id | raw cells (`write`) | bus solo / bus pan (seen, unverified), `0x0B9`, `0x13B`, `0x008` / `0x009` |
+| Strip basics | fader (tracks, buses), pre-dynamics gain, mute, solo, pan on/off, pan L/R, track selection (UI state), output connected, output bus, bus channel count, strip id | raw cells (`write`) | bus pan (seen, unverified); bus solo out of scope (buses have no solo button), `0x0B9`, `0x13B`, `0x008` / `0x009` |
 | Strip processing | Effects In, EQ master on/off, processing order (6 orders) | raw cells | — |
 | Built-in EQ | bands 1–6: on/off, type, frequency, gain, Q, range, slope | raw cells | — |
 | Built-in Dynamics | compressor, expander/gate, limiter: every knob converted to UI values | raw cells | meaning of non-zero `0x11B` |
@@ -165,6 +165,8 @@ Built-in Dynamics conversion accuracy: generally within ±1 % (last displayed di
 ### What was checked in DaVinci Resolve Studio 21.1.1 (macOS)
 
 The free version was checked separately as 19.1.3 (build 7) on Windows 11 — see [Verification](https://higuchiki.github.io/drpkit/verification/#windows-free-1913). Other versions are untested.
+
+Resolve Studio 21.2.0.6 (macOS) re-check, covering only part of the list below: factory defaults (38 of 38); fades, fade curve, volume keyframes and markers kept after import → export, matching `GetFades()` / `GetMarkers()`; bus fader and Voice Isolation records kept; three composed projects and four media-format pairs *Online* as requested; track / clip disable stored as bit `0x2` of `<Flags>`, confirmed with `SetTrackEnable` / `SetClipEnabled`; a −6 dB fader, fades and silence measured by rendering. Differences: in the writer round trip 17 of 18 values were kept — a band 1 EQ frequency written as 160 Hz came back as 70 Hz; and 21.2 leaves out clip volume and fade entries whose value is 0 when it saves (treat a missing value as 0). Details: [Verification](https://higuchiki.github.io/drpkit/verification/#studio-212).
 
 - Reader: factory defaults of a new project; 309 Dynamics values read on the UI (write sweep of 23 projects × 10 knobs + individual points); writer → import → export round trip keeps every written value; bus fader −20 dB renders exactly 20.0 dB quieter; fade curves by render; track Voice Isolation on/off toggled in the UI and with the scripting API; 16 marker colors, durations, Japanese text, XML characters and customData made with `Timeline.AddMarker`.
 - Compose: 56 composed projects covering all 28 media format combinations imported with every clip *Online* at the requested positions, In points and fades, audible on both channels; a 4-speaker template with plugins and Dynamics composed with cuts, a crossfade, a fade-out and keyframes kept its mixer and matched the original's loudness section by section (0.0 LU); several media files on one track (mono FLAC and stereo WAV on a mono track) imported *Online* with one media-pool item each; markers written into a template without markers, replacing existing markers, and with absolute frames on a timeline whose first cut is not at the template start, all read back identically by `Timeline.GetMarkers()`.
@@ -206,18 +208,18 @@ This tool covers a different area of the same blob — built-in Dynamics and EQ 
 
 ## 日本語
 
-DaVinci Resolve のプロジェクトファイルを **Resolve を起動せずに**扱うツールです。`.drp`（書き出したプロジェクト）は読み書き、ディスクDBの `Project.db` は**読み取りのみ**です（`write`・`compose` は `.drp` だけが対象）。macOS の Resolve Studio 21.1.1 で確認。無料版は Windows 11 の DaVinci Resolve 19.1.3（build 7）・Python 3.10.6 で、読み取り・`write`・`compose` を確認しました（[検証](https://higuchiki.github.io/drpkit/ja/verification/)）。21.1.1 の無料版を含むほかの版は未検証です。ファイルだけを扱い、Resolve 本体やスクリプトAPIは使いません。
+DaVinci Resolve のプロジェクトファイルを **Resolve を起動せずに**扱うツールです。`.drp`（書き出したプロジェクト）は読み書き、ディスクDBの `Project.db` は**読み取りのみ**です（`write`・`compose` は `.drp` だけが対象）。macOS の Resolve Studio 21.1.1 で確認。macOS の Resolve Studio 21.2.0.6 では一部を確かめ直しました。writer の往復では 18値中17値が保たれ、帯域1の EQ 周波数（160 Hz と書いた値）だけ 70 Hz に戻りました。また 21.2 は値が 0 のクリップ音量・フェードを保存時に省きます（ないものは 0 とみなす）。無料版は Windows 11 の DaVinci Resolve 19.1.3（build 7）・Python 3.10.6 で、読み取り・`write`・`compose` を確認しました（[検証](https://higuchiki.github.io/drpkit/ja/verification/)）。21.1.1 の無料版を含むほかの版は未検証です。ファイルだけを扱い、Resolve 本体やスクリプトAPIは使いません。
 
-- **非公式ツールです。Blackmagic Design 社とは無関係です。** 形式は観察で解読したもので、Resolve の更新で変わることがあります。動作確認は DaVinci Resolve Studio **21.1.1**（macOS）と、無料版 **19.1.3**（build 7・Windows 11）のみ
+- **非公式ツールです。Blackmagic Design 社とは無関係です。** 形式は観察で解読したもので、Resolve の更新で変わることがあります。動作確認は DaVinci Resolve Studio **21.1.1**（macOS）と、無料版 **19.1.3**（build 7・Windows 11）のみ。Studio **21.2.0.6**（macOS）では一部だけを確かめ直しています（[検証](https://higuchiki.github.io/drpkit/ja/verification/#studio-212)）
 - インストール：Python 3.9 以上で `pip install git+https://github.com/higuchiki/drpkit.git`。依存は PyYAML のみ。`compose` は FFmpeg の `ffprobe` が必要。Project.db のクリップFXと圧縮されたマーカーを読むには Python 3.14 以上か `zstandard`（`drpkit[zstd]`）
 - コマンド
   - `drpkit read 入力.drp`：ミキサー設定（トラック・Bus・内蔵EQ・内蔵Dynamics・プラグイン・トラック内蔵 Voice Isolation の有効/無効）を画面の値に換算して一覧。`--edits` でクリップ位置・フェード・キーフレーム・トランジション・クリップ色・タイムラインマーカー
   - `drpkit compose テンプレ.drp 出力.drp --cuts カット表.json --media 1=音声.wav ...`：テンプレートのミキサーをそのまま残し、カット表どおりにクリップを並べた新しい .drp を作る。カット表の `media` 列で1トラックに複数の素材（BGM の連結など。相対パスはカット表の場所から）、`markers` でタイムラインマーカー（`frame`＝タイムライン上の絶対フレーム／`offset`＝タイムライン開始からのフレーム、名前は必須、16色）
   - `drpkit write`：.drp のコピーで、既にあるミキサー設定の値を書き換える。生の値（解析用）か、`--eq-freq` で EQ 周波数を整数Hzで指定（連動するノブ位置・帯域も同時に書く）。`--verify-eq` で Resolve から書き出し直したファイルを照合
-  - 注意：Resolve に読み込むと値が変わることがある（無料版 19.1.3 で 18指定中17が一致、1399 Hz が 1392 Hz に）。読み込み後に書き出して `--verify-eq` で確認してください。EQ の種類やコンプの Mix によって、同じ保存値でも実際の音量の変わり方は単純ではありません（詳細は[検証](https://higuchiki.github.io/drpkit/ja/verification/)）
+  - 注意：Resolve に読み込むと値が変わることがある（無料版 19.1.3 で 18指定中17が一致、1399 Hz が 1392 Hz に）。読み込み後に書き出して `--verify-eq` で確認してください。Resolve Studio 21.2.0.6 では `--set` で書いた帯域1の周波数（160 Hz）が 70 Hz に戻りました（原因は未解明）。EQ の種類やコンプの Mix によって、同じ保存値でも実際の音量の変わり方は単純ではありません（詳細は[検証](https://higuchiki.github.io/drpkit/ja/verification/)）
 - 安全：読み取りは原本を変更しません。書き込み系はすべて、出力先が既にあれば拒否し（上書きしない）、全変更をメモリ上で検証したうえで一時ファイルに書き出し、読み直して再検証（`compose` は全クリップ・クロスフェードをカット表と照合）してから、一度に出力名へ移します。エラー時は一時ファイルを消し、出力を残しません。結果は**本番とは別の検証用プロジェクトライブラリ**に読み込み、原本のバックアップを保持してください。プロジェクトの破損・消失について作者は責任を負いません
 - 確度記号：無印＝直読／²＝2点以上で式を確定／※＝画面値との対応表（Dynamics は補間）／?＝1点のみ・参考値／✗＝未確定
-- 未解読：トラック単位の Dialogue Leveler 設定、トラックのオートメーション、キーフレームのフラグ、項目 `0xB9`、プラグインのバイパス、Bus のソロなど（一覧は英語版「What is supported」と [FORMAT.md](FORMAT.md#unresolved)）
+- 未解読：トラック単位の Dialogue Leveler 設定、トラックのオートメーション、キーフレームのフラグ、項目 `0xB9`、プラグインのバイパス、Bus のパンなど（Bus のソロはボタン自体がないので対象外）（一覧は英語版「What is supported」と [FORMAT.md](FORMAT.md#unresolved)）
 - テスト用 fixture は合成音の新規プロジェクトから作った `.drp` のみで、実案件・収録音声は含みません。コミット前に `tools/sanitize_drp.py` で機器ID・設定内の絶対パスを消し、`--check` で0件を確認します
 - 先行例：[samuelgursky/davinci-resolve-mcp](https://github.com/samuelgursky/davinci-resolve-mcp)（MIT）が同じ `FLStudioModelBA` を扱い、Bus の構成・ルーティングの読み書きを実装しています。本ツールの項目は画面との比較・書き出しの実測で独自に特定しました。Bus のチャンネル数（`0x1B4`）・Strip ID（`0x458`）は先行例の記述に従い、当方データで照合済みです
 

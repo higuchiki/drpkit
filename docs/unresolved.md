@@ -11,7 +11,7 @@ What is known to exist but not decoded, or decoded only partly. Contributions wi
 | Track-level Dialogue Leveler | not settable through the API; the track record carries no `UI_…` parameters until set in the UI |
 | Plugin bypass | where an insert plugin's bypass is stored is not known |
 | Plugin state flags | decoded only for track built-in Voice Isolation (bit `0x10`). Insert plugins (`2` has been seen) and the other built-in FX: raw with `--all` |
-| Bus solo, bus pan | items exist in the first part of the bus table but are not verified |
+| Bus pan | an item exists in the first part of the bus table but is not verified |
 | `0x0B9` | non-zero on exactly one track per timeline (1, 2 = channel within that track). It is **not** the track selection (`0x0AA`). Printed raw as `unknown_0b9` |
 | `0x13B` | meaning unknown; printed raw as `unknown_13b` |
 | `0x008` / `0x009` | possibly pan related (writing −200 changed the level by about +1.5 dB) |
@@ -19,6 +19,7 @@ What is known to exist but not decoded, or decoded only partly. Contributions wi
 | EQ knob `0x333+k` | follows the frequency; probably the knob position; not used |
 | Fade curve shape | the curve passes through the stored point; for a point at 50 % it is the straight fade's dB curve times a constant. For other positions the shape between the ends and the point is not modelled |
 | Media `Clip` fields 15, 16 | kept as they are |
+| EQ band 1 frequency in Resolve 21.2 | Track 2 band 1 frequency (`0x0F1`) written as 160 Hz with `--set` came back as 70 Hz after import and export in Resolve Studio 21.2.0.6; in 21.1.1 it was kept. How this relates to bands 2–5, where Resolve can restore the previous frequency when only Hz is written (without the knob and range items), has not been investigated. See [Verification](verification.md#studio-212) |
 
 ## Partly calibrated
 
@@ -36,6 +37,10 @@ What is known to exist but not decoded, or decoded only partly. Contributions wi
 - **Fade curve**: params 99 / 100, a big-endian `(position %, level in 0.1 dB)` point. See [Fade curves](clips-edits.md#fade-curves).
 - **Track Voice Isolation on/off**: bit `0x10` of the plugin record's state flags. See [Plugins](plugins.md#track-voice-isolation-onoff).
 - **EQ bands**: see [Conversions](conversions.md). The old `eq_band1_type` → `0x0DE` mapping was wrong (that item is the processing order) and has been removed.
+
+## Out of scope
+
+- **Bus solo**: Resolve's bus strips have no solo button (checked in the UI), so there is nothing to decode.
 
 ## Not supported by `compose`
 

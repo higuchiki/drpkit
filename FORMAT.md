@@ -1,6 +1,6 @@
 # Fairlight data in DaVinci Resolve projects — format notes
 
-Observed with DaVinci Resolve Studio 21.1.1. Nothing here comes from official documentation. The machine-readable source of truth for ids and conversions is `drpkit/fairlight_map.yaml`.
+Observed with DaVinci Resolve Studio 21.1.1. Part of it was re-checked with Resolve Studio 21.2.0.6 (macOS); see [Verification](https://higuchiki.github.io/drpkit/verification/#studio-212). Nothing here comes from official documentation. The machine-readable source of truth for ids and conversions is `drpkit/fairlight_map.yaml`.
 
 ## Where the findings come from
 
@@ -33,7 +33,7 @@ One column per channel (a stereo track occupies two columns with the same name).
 | Table | Names look like |
 |---|---|
 | track table | the track names |
-| bus table | `Bus 1`, `Bus 2`, … (starts at item `0x1D`). Its first part (fader `0x001`, mute `0x002`, pre-gain `0x019`, pan …) is stored **separately**, earlier in the blob, right after a header `u32 0, u32 7` (7 = the bus kind, same as in plugin ownership). The reader takes the last such run before the bus table whose column count equals the bus count. |
+| bus table | `Bus 1`, `Bus 2`, … (starts at item `0x1D`). Its first part (fader `0x001`, mute `0x002`, pre-gain `0x019`, pan …) is stored **separately**, earlier in the blob, right after a header `u32 0, u32 7` (7 = the bus kind, the same number as the plugin record's kind byte). The reader takes the last such run before the bus table whose column count equals the bus count. |
 | others | `VCA…`, `Mapping…`, `Folder…` |
 
 The reader finds every `0xBC` record, walks backwards to the start of its table, and parses forward until the record pattern breaks. If an item id appears twice in a table, the first occurrence is used.
@@ -43,7 +43,9 @@ The reader finds every `0xBC` record, walks backwards to the start of its table,
 Each plugin instance appears as an ASCII tag `bmd:<Name>:<ID>`.
 
 - 12 bytes before the tag: `[kind][column][0][slot]` — kind `0` = track, `7` = bus; slot `0–5` = insert slots 1–6, `6–10` = track built-in FX (Voice Isolation, Dialogue Leveler, Dialogue Separator, Music Remixer, Ducker).
-- 4 bytes before the tag: `2` for mixer-owned instances (`0`/`1` for built-in FX). Other values are templates and are ignored.
+- 8 bytes before the tag: u32 body length (inside the `EffectPresets` chunk; the whole record is 12 + body length + 412 bytes).
+- 4 bytes before the tag: u32 record type, not decoded. Inside `EffectPresets`: `2` on every insert plugin seen and on built-in records with parameters (Voice Isolation), `1` on Dialogue Leveler records with parameters, `0` on empty built-in placeholders (body 72 bytes), `5` on a few records whose column / slot match no strip. Tags outside `EffectPresets` (`23` / `27` / `35` seen) are templates and are ignored. The reader keeps records with `2` and track built-in slots 6–10.
+- Chunks: `FLStudioModelBA` is a tree of chunks `32-byte name | u32 kind | 0x77668866 | u32 1 | u32 length | content`; the root starts with the marker. Plugin records live in `EffectPresets` (kind 2: `u32 5, u32 count`, records of 12 + body length + 412 bytes; absent without plugins); `EffectContext` (kind 1) lists parameter ids per plugin type. A track preset `.dat` is `u32BE length` + the same tree with a one-column channel table. Applying a preset in the UI also removed the track's built-in FX records (slots 6–10). Details: docs “Plugins”.
 - Parameters follow until the next tag: a 64-byte zero-padded name (`Plugin::PARAM`) followed by a float32 normalized value (0–1).
 - Record head, counted from the tag: a 256-byte zero-padded name field (`bmd:<Name>:<ID>`), 4 × int32 (the plugin window rectangle; all −1 until the window was opened), then a u32 **state flags** word at offset 272. For track built-in Voice Isolation (slot 6) bit `0x10` set = disabled, clear = enabled; the amount is kept while disabled. Verified with UI on/off toggles on two tracks (only that one byte changes, records 768 bytes apart) and with `Timeline.SetVoiceIsolationState` (which reports amount 0 for a disabled track although the stored amount stays). Unused built-in slots also carry `0x10`. The flags of insert plugins and of the other built-in FX are not decoded (`--all` prints them raw).
 
@@ -129,7 +131,10 @@ A stored value `r` uses one of two encodings, and both can appear in the same pr
 | clip volume keyframes | inside `EffectFiltersBA`, param 95 (clip volume) message, field 10 | same | `int32BE (−16 × count)` then per key `u32LE frame (source frame number — the clip start is the source In; verified with In = 144) · u32LE flags (0x000C0000 for UI-made keys) · double LE dB`. Linear-in-dB between keys, first value before the first key, last value after the last (verified by rendering). The static value (field 3) equals the first key in UI-made data |
 | clip built-in FX (Voice Isolation, Dialogue Leveler) | the clip's own `<FieldsBlob>` | `Sm2TiItem.FieldsBlob` | same header as `EffectFiltersBA` (`0x81` = zstd); after the string `FL::ClipFX` a zlib stream holds plugin records in the track format (`bmd:<Name>:<ID>` + 64-byte names + float32). Parameter names may lack `::` (Dialogue Leveler `UI_…`). Disabling the effect removes the record, so a record means enabled |
 | clip color | `project.xml`, `Sm2TiItemLockableBlob` | `BtLockableBlob` | `BlobOwner` = clip DbId; BlobData `00002711 00000003 80 28 <code>` (16 colors in `clip_colors`); no record when uncolored |
-| timeline markers | `project.xml`, `Sm2SequenceLockableBlob` | `BtLockableBlob` | `BlobOwner` = the timeline's `Sm2Sequence` DbId. FieldsBlob = QVariantMap `{BlobData}`; BlobData = `00002711`, `u32BE length`, `0x80` raw / `0x81` zstd, protobuf. Field 2 = marker list: repeated field 2 = `{1: {1: zigzag(frame)}, 2: u32BE 2 · u32BE length · {1: {1: color bit, 3: note, 3: duration (decimal string, frames), 3: name, 6: customData}}}`. Frames count from the timeline start (as `Timeline.GetMarkers()`). Color bits in `marker_colors` (Blue 2 … Cream 131072; 256 unused). No record without markers. Re-encoding the four API-made exports reproduces them byte for byte |
+| timeline markers | `project.xml`, `Sm2SequenceLockableBlob` | `BtLockableBlob` | `BlobOwner` = the timeline's `Sm2Sequence` DbId. FieldsBlob = QVariantMap `{BlobData}`; BlobData = `00002711`, `u32BE length`, `0x80` raw / `0x81` zstd, protobuf. Field 2 = marker list: repeated field 2 = `{1: {1: zigzag(frame)}, 2: u32BE 2 · u32BE length · {1: {1: color bit, 3: note, 3: duration (decimal string, frames), 3: name, 6: customData}}}`. Frames count from the timeline start (as `Timeline.GetMarkers()`). Color bits in `marker_colors` (Blue 2 … Cream 131072; 256 unused). No record without markers. Re-encoding the four API-made exports reproduces them byte for byte. The blob may be zstd (`0x81`); when it cannot be decoded the JSON has `markers: []` with `markers_unreadable: true` |
+| track enabled | `SeqContainer`, `<Flags>` of `Sm2TiTrack` | — (stayed equal on all tracks) | bit `0x2` set = disabled (tracks switched off with `SetTrackEnable`: 2, others 0; one project in 21.1.1, again in 21.2 with re-import). `read --edits --json` → `tracks[].enabled` (`.drp` only) |
+| clip enabled | `<Flags>` of the item | `Sm2TiItem.Flags` | bit `0x2` set = clip disabled (seen in the `.drp` of two hand-edited projects; in Resolve 21.2 confirmed with the API: a clip switched off with `SetClipEnabled(False)` stored 2, the others 0, and it was still disabled after re-import). `items[].flags` / `enabled` |
+| compound clips | clip `MediaRef` → `Sm2MpCompoundClip` → its own `Sm2Sequence` and `SeqContainer` | `Sm2Sequence.Sm2MpMedia_id` (assumed) | the outer `In` counts from the compound clip's start. Not flattened by drpkit |
 | timeline start | `Sm2Sequence/MediaExtents` | — | two doubles LE: start seconds, span seconds. Start × fps = `Timeline.GetStartFrame()` (checked 3600 s → 86400 and 0 → 0 at 24 fps after import) |
 
 The timeline frame rate comes from `Sm2Timeline/FrameRate` (double LE) in the `.drp`; `Project.db` output is frames only.
@@ -138,7 +143,7 @@ The timeline frame rate comes from `Sm2Timeline/FrameRate` (double LE) in the `.
 
 - (solved) Fade curve: param 99 = fade-in, 100 = fade-out curve point, two big-endian doubles in field 7: `(position %, level in 0.1 dB)`. Position is measured from the start of the fade; the level is relative to the clip volume (param 95). A straight fade (linear amplitude) stores nothing. The rendered curve passes exactly through the point (checked at 25 / 50 / 75 / 78 %). With the point at 50 % the curve is the straight fade's dB curve times a constant (`(50, -20)` → −0.8 / −2.0 / −4.0 dB at 25 / 50 / 75 %, straight −2.5 / −6.0 / −12.0); for other positions the shape between the ends and the point is not modelled. The reader prints e.g. `Out カーブ点 位置49%で -2.0 dB・直線 -5.8 dB より上に凸`.
 - FCPXML `fadeIn` / `fadeOut` are ignored by Resolve on import (only the clip volume comes through).
-- Bus solo and bus pan items exist in the bus first part but are not verified.
+- Bus pan: an item exists in the bus first part but is not verified. Bus solo is out of scope: Resolve's bus strips have no solo button (checked in the UI).
 - Expander ratio is item `0x253` (UI `1:x`, law `exp_ratio`): legacy 0 → 1.1, 55 → 2.1, 75 → 2.5, 100 → 3.0; legacy 10 → 1.3, 25 → 1.6, 40 → 1.8, 90 → 2.8; current encoding M = 152 → 1.3, 263 → 1.5, 400 → 1.7, 600 → 2.1, 800 → 2.5, 1000 → 2.9. All 14 points were read on the UI (8 of them after writing values with the writer); they are all in the table, so the test is not an independent check for this knob.
 - Meaning of non-zero `0x11B` values beyond "shows gate".
 - Plugin bypass.

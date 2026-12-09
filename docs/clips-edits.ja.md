@@ -26,10 +26,11 @@
 | `EffectFiltersBA` | クリップ音量・フェード・キーフレーム（下記） |
 | `FieldsBlob` | クリップ内蔵FX（下記） |
 | `VirtualAudioTrackBA` | クリップのチャンネル割り当て |
+| `Flags` | ビット `0x2`＝クリップ無効。[トラックとクリップの有効／無効](#track-and-clip-enable-state) 参照 |
 
 reader は `end = start + duration`、`src_out = src_in + duration`、`start` のタイムコード（`.drp` のみ）も出します。
 
-## クリップ音量とフェード：`EffectFiltersBA`
+## クリップ音量とフェード：`EffectFiltersBA` {#clip-volume-and-fades}
 
 [版つきブロブ](file-format.md#versioned-blob)（`u32BE 2`・`u32BE 長さ`・フラグ `0x80`／`0x81` zstd）で、中身は protobuf です。
 
@@ -53,7 +54,15 @@ field 1（繰り返し）＝ エフェクト
 | 97／98 | フェードイン／フェードアウトの長さ | フレーム（double） |
 | 99／100 | フェードイン／フェードアウトのカーブ点 | [フェードのカーブ](#fade-curves) 参照 |
 
-`SetFades` の 0/0・48/24・100/7 と、FCPXML のクリップ音量 −6 dB で確認。`.drp` を読み込み直しても値は残ります。注意：`Project.ExportProject` は最後に**保存した**状態を書き出します。`SetFades` の後は保存してから書き出してください。
+`SetFades` の 0/0・48/24・100/7 と、FCPXML のクリップ音量 −6 dB で確認。注意：`Project.ExportProject` は最後に**保存した**状態を書き出します。`SetFades` の後は保存してから書き出してください。
+
+`SetFades` の値がそもそも保存されるかは**決着していません**。上の最初の確認では書き出しに入り、`.drp` を読み込み直しても残りました。その後、別のプロジェクトでは残りませんでした。
+
+- あるプロジェクト（素材 24 fps）で、`AppendToTimeline` で置いたクリップと、プロジェクトを開き直した後の既存クリップ：`GetFades` は直後には値を返したが、`SaveProject` して開き直すと 0 で、書き出した `EffectFiltersBA` にもフェードがなかった。同時に付けたクリップ色と `SetProperty("AudioVolume", …)` は保存された
+- 別系列のプロジェクトで同じ方法で作った 6 本のタイムラインも、フェードがなかった
+- 素材が 60 fps のプロジェクトでは `SetFades` の値が残った
+
+どちらになるかを決める条件は分かっていません。プロジェクトを開き直してから（または書き出し直したファイルで）フェードを読み返すまで、成功とみなさないでください。`.drp` のクリップの `<EffectFiltersBA>` にフェード（パラメーター 97／98、`compose` と同じ書き方）を書いて読み込む方法では残りました（`GetFades` と再書き出しの両方で確認）。
 
 ## 音量キーフレーム
 
@@ -119,6 +128,27 @@ FCPXML の `fadeIn`／`fadeOut` は、Resolve が読み込み時に無視しま�
 
 エフェクトを無効にすると**記録そのものが消える**ので、記録があれば有効です。API の `SetVoiceIsolationState` と `SetProperty` で確認。換算は [プラグイン](plugins.md)。`compose` はトラックの新しいクリップをすべて、テンプレートのそのトラックで最も早いクリップから作り、その `FieldsBlob` をそのまま写すので、クリップ内蔵FX は `--keep-clip-fx` の有無にかかわらず新しいクリップ全部に引き継がれます（このオプションが扱うのは `EffectFiltersBA`＝クリップ音量・キーフレーム・ほかのエフェクト）。
 
+## トラックとクリップの有効／無効 {#track-and-clip-enable-state}
+
+| 何 | 場所 | ビット | 根拠 |
+|---|---|---|---|
+| トラックの有効／無効 | `.drp`：`SeqContainer/*.xml` の `Sm2TiTrack` の `<Flags>` | `0x2` が立てば無効 | 1つのプロジェクト：`Timeline.SetTrackEnable` で切った2トラックが 2、ほかのトラックはすべて 0。Resolve 21.2：`SetTrackEnable` で切った1トラックが 2、ほかは 0。書き出した `.drp` を読み込み直しても、API はそのトラックを無効と返した。ほかのビットは未観測 |
+| クリップの有効／無効 | `.drp`：項目の `<Flags>`、`Project.db`：`Sm2TiItem.Flags` | `0x2` が立てば無効 | 人が編集した2つの `.drp`：別トラックの補修クリップに同じ位置で置き換えられたクリップが 2（16件と7件）、ほかのクリップはすべて 0。機械生成の3プロジェクトは全クリップ 0。Resolve 21.2：`TimelineItem.SetClipEnabled(False)` で切った1クリップが 2、ほかの7クリップは 0。書き出した `.drp` を読み込み直しても、API はそのクリップを無効と返した。Flags＝2 のクリップを含めてミックスし直すと、Resolve 自身の書き出しにない音が出た |
+
+- `Project.db` の `Sm2TiTrack.Flags` は、トラックを無効にしたプロジェクトでも全トラック同じ値だったので、トラックの状態は `.drp` からだけ読みます。`Project.db` では `tracks` は `null` です。
+- スクリプトAPI `Timeline.GetIsTrackEnabled` は、現在のタイムライン以外では全トラック `False` を返します。開いていないタイムラインを確かめる手段としても `.drp` が使えます。
+
+`read --edits --json` は、タイムラインごとに `tracks`：`[{name, type（"audio"／"video"）, index, flags, enabled}]`（`enabled` は `true`／`false`、トラックに `<Flags>` がなければ `null`）を、項目ごとに `flags` と `enabled` を出します。[コマンド](cli.md#edit-output-edits-json) 参照。
+
+## コンパウンドクリップ {#compound-clips}
+
+タイムライン上のクリップは、素材ファイルではなくコンパウンドクリップを指すことがあります。
+
+- `.drp`：クリップの `MediaRef` が `MediaPool/**/MpFolder.xml` の `Sm2MpCompoundClip` の `DbId`。コンパウンドクリップは自分の `Sm2Sequence` を持ち、そのトラックとクリップは別の `SeqContainer/*.xml` にあります。外側のクリップの `In` はコンパウンドクリップの先頭から数え、外側のクリップ音量・フェードがその上に掛かります。1つのプロジェクトで確認：コンパウンドクリップ2つ（各2トラック）を通して外側のタイムラインを組み直すと、Resolve の粗編集の書き出しとずれなしで一致（残差 −71.6 dB）。
+- `Project.db`：中の Sequence の `Sm2Sequence.Sm2MpMedia_id` がコンパウンドクリップのメディア ID を持つ（`assumed`：自前の道具はこう読むが、実プロジェクトでは未照合）。
+
+drpkit はコンパウンドクリップを**平らにしません**。`read --edits` は外側のクリップを記録どおり（位置・In・長さ・フェード）出し、コンパウンドクリップの中のクリップを外側のタイムラインに合流させません。外側のタイムラインの位置から素材ファイルと時刻を求めるときは、上の参照をたどってください。
+
 ## タイムラインマーカー
 
 マーカーのあるタイムラインごとに `Sm2SequenceLockableBlob`（`.drp`）／`BtLockableBlob` の行（`Project.db`）が1つあります。マーカーがなければ**記録はありません**。
@@ -145,6 +175,18 @@ field 2（繰り返し）＝ マーカー
 --8<-- "map_marker_colors.ja.md"
 
 ビット 256 は使われていません。`Timeline.AddMarker` で作ったマーカー（16色すべて、長さ1〜24、日本語、XML 記号、customData）で確認し、API で作った4本の書き出しを符号化し直すと**バイト単位で一致**します。
+
+### 「マーカーがない」と「マーカーが読めない」 {#markers-unreadable}
+
+マーカーのブロブは zstd で圧縮されていることがあります（フラグ `0x81`。Resolve 21.2 の書き出しで観測）。読むには Python 3.14 以上（`compression.zstd`）か `zstandard` パッケージが要ります。どちらもないとマーカーを復号できず、空のリストはマーカーのないタイムラインと見分けがつきません。JSON 出力は両者を分けます。
+
+| `markers` | `markers_unreadable` | 意味 |
+|---|---|---|
+| `[]` | `false` | マーカーがない（記録なし） |
+| 一覧 | `false` | マーカーを読めた |
+| `[]` | `true` | マーカーの記録はあるが復号できなかった（理由は標準エラー出力） |
+
+マーカーを検査する道具は、`markers_unreadable` で止まってください。0個として扱わないこと。
 
 ## タイムラインの開始
 

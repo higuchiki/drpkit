@@ -28,7 +28,7 @@ How the reader finds them: it locates every `0xBC` record, walks backwards recor
 
 ### The bus table's first part
 
-The bus table is split. Its first part — fader `0x001`, mute `0x002`, pre-gain `0x019`, pan … — is stored **separately, earlier in the blob**, right after a header `u32 0, u32 7` (7 is the bus kind, the same number used in plugin ownership). The reader takes the last such run before the bus table whose column count equals the number of buses, and merges it into the bus strips.
+The bus table is split. Its first part — fader `0x001`, mute `0x002`, pre-gain `0x019`, pan … — is stored **separately, earlier in the blob**, right after a header `u32 0, u32 7` (7 is the bus kind, the same number as the kind byte of a plugin record). The reader takes the last such run before the bus table whose column count equals the number of buses, and merges it into the bus strips.
 
 ### Strip ids and routing
 
@@ -45,7 +45,8 @@ Each plugin instance — insert plugins on tracks and buses, and the track built
 ```text
 offset from the tag   content
   −12                 u8 kind | u8 column | u8 0 | u8 slot
-   −4                 u32 owner (2 = mixer-owned instance)
+   −8                 u32 body length (inside EffectPresets, see below)
+   −4                 u32 record type (not decoded; see below)
     0                 256-byte NUL-padded name field "bmd:<Name>:<ID>"
   256                 4 × int32: plugin window rectangle (all −1 until the window was opened)
   272                 u32 state flags
@@ -57,7 +58,8 @@ offset from the tag   content
 | kind | `0` = track, `7` = bus |
 | column | the column of the owning strip in its table |
 | slot | `0–5` = insert slots 1–6; `6–10` = track built-in FX: 6 Voice Isolation, 7 Dialogue Leveler, 8 Dialogue Separator, 9 Music Remixer, 10 Ducker |
-| owner | `2` for mixer-owned instances; `0` / `1` for built-in FX. Other values are templates (for example AutoMix presets) and are ignored |
+| body length | the record's body length from the tag; the whole record is 12 + body length + 412 bytes. See [Plugins](plugins.md#how-plugin-records-are-stored) |
+| record type | not decoded. Inside `EffectPresets` it has been seen as `2` on every insert plugin and on built-in records with parameters (Voice Isolation), `1` on Dialogue Leveler records with parameters, `0` on the empty built-in placeholders (body 72 bytes) and `5` on a few records whose column / slot match no strip. Tags outside `EffectPresets` carry other values (`23`, `27`, `35` seen); they are templates (for example AutoMix presets), not mixer instances, and are ignored. The reader keeps a record when this value is `2`, or when it is a track built-in slot (6–10) |
 | parameter | 64-byte NUL-padded name (`Plugin::PARAM`, or a bare name such as `UI_BAS_PRESET`) followed by a little-endian float32 **normalized value 0–1** |
 | state flags | track built-in Voice Isolation: bit `0x10` set = disabled, clear = enabled (the amount is kept while disabled). Unused built-in slots also carry `0x10`. Not decoded for insert plugins or the other built-in FX (`--all` prints them raw) |
 

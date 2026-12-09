@@ -62,20 +62,22 @@ strips:
 
 Keys are item names, or `Plugin.label` for plugin values. Each expected value is compared as a string with the converted `value` exactly as printed (without the confidence mark). Examples: `tests/expect_fixture_default-01.yaml`, `tests/expect_fixture_roundtrip-01.yaml`.
 
-### Edit output (`--edits --json`)
+### Edit output (`--edits --json`) {#edit-output-edits-json}
 
 ```json
 [{"timeline": "Fixture", "fps": 24.0, "start_frame": 86400,
   "items": [
    {"track": "Track1", "type": "audio", "kind": "AudioClip", "name": "sine1k.wav",
     "start": 86400, "end": 86640.0, "duration": 240.0, "src_in": 0.0, "src_out": 240.0,
-    "color": "Orange", "fade_in": 48.0, "fade_out": 24.0, "volume_db": -6.0,
+    "color": "Orange", "flags": 0, "enabled": true, "fade_in": 48.0, "fade_out": 24.0, "volume_db": -6.0,
     "volume_db_keyframes": [{"frame": 48, "value": 0.0, "flags": 786432}],
     "clip_plugins": [{"plugin": "Voice Isolation", "params": {"amount": {"value": "55.0", "raw": 0.55, "conf": "two_point"}}}],
     "start_tc": "01:00:00:00"},
    {"kind": "Transition", "transition": "Cross Fade 0DB", "alignment": "centered on edit point", "…": "…"}],
   "markers": [{"frame": 86448, "offset": 48, "color": "Red", "name": "Cut here",
-               "note": "…", "duration": 1, "custom_data": ""}]}]
+               "note": "…", "duration": 1, "custom_data": ""}],
+  "markers_unreadable": false,
+  "tracks": [{"name": "Track1", "type": "audio", "index": 1, "flags": 0, "enabled": true}]}]
 ```
 
 | Key | Meaning |
@@ -89,8 +91,11 @@ Keys are item names, or `Plugin.label` for plugin values. Each expected value is
 | `clip_plugins` | clip built-in FX (Voice Isolation, Dialogue Leveler); present = enabled |
 | `start_tc` | timecode of `start` (`.drp` only) |
 | `markers[].frame` / `offset` | absolute timeline frame / frames from the timeline start |
+| `markers_unreadable` | `true` = a marker record exists but could not be decoded (`markers` is then `[]`); `false` with `[]` = no markers. See [Clips & edits](clips-edits.md#markers-unreadable) |
+| `flags`, `enabled` (items) | the item's stored `Flags` and `false` when bit `0x2` (clip disabled) is set; `null` when no `Flags` is stored |
+| `tracks` | `[{name, type, index, flags, enabled}]`: every track of the timeline, `type` `"audio"` / `"video"`, `enabled` `false` when bit `0x2` of the track's `<Flags>` is set (`null` without `<Flags>`). `.drp` only; `null` for a `Project.db`. See [Track and clip enable state](clips-edits.md#track-and-clip-enable-state) |
 
-`fps` and `start_frame` come from the `.drp`; for a `Project.db` they are `null` and markers carry only `offset`. Details: [Clips & edits](clips-edits.md).
+`fps`, `start_frame` and `tracks` come from the `.drp`; for a `Project.db` they are `null` and markers carry only `offset`. Details: [Clips & edits](clips-edits.md).
 
 ## drpkit compose
 
@@ -147,6 +152,12 @@ Exact preservation of every Hz is **not guaranteed**. Windows Free 19.1.3 retain
 enter/export/import control reproduced that case. Writes emit a stderr notice.
 Check the actual re-export using read-only `--verify-eq`: exit 0 on match, 1 on
 mismatch, 2 on invalid verification arguments.
+
+In Resolve Studio 21.2.0.6 a band 1 frequency written with `--set` (Track 2, item
+`0x0F1` = 160 Hz) was not kept: the re-export had 70 Hz (it stayed at 160 Hz in
+21.1.1). The cause is not known ([Unresolved](unresolved.md)); `--eq-freq` itself
+was not re-checked in 21.2. Import, export again and check with `--verify-eq` (or
+`read`) before you rely on a written frequency.
 
 ```text
 drpkit write [-h] [--set NAME:ITEM=VALUE ...] [--eq-freq NAME:BAND=HZ ...] [--verify-eq] [--dump-item ITEM] [--timeline TIMELINE] src [dst]

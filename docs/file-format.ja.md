@@ -1,6 +1,6 @@
 # .drp と Project.db
 
-DaVinci Resolve Studio 21.1.1 で観察した内容です。公式資料に基づくものはありません。
+DaVinci Resolve Studio 21.1.1 で観察した内容です。一部は Resolve Studio 21.2.0.6（macOS）で確かめ直しました（[検証](verification.md#studio-212)）。公式資料に基づくものはありません。
 
 Resolve のプロジェクトには、同じ記録を持つ2つの形があります。
 

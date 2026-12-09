@@ -62,20 +62,22 @@ strips:
 
 キーは項目名、プラグインの値は `プラグイン名.出力名`。期待値は、換算後の `value`（確度記号を除いた表示どおりの文字列）と文字列として完全一致で比べます。例：`tests/expect_fixture_default-01.yaml`、`tests/expect_fixture_roundtrip-01.yaml`。
 
-### 編集情報の出力（`--edits --json`）
+### 編集情報の出力（`--edits --json`） {#edit-output-edits-json}
 
 ```json
 [{"timeline": "Fixture", "fps": 24.0, "start_frame": 86400,
   "items": [
    {"track": "Track1", "type": "audio", "kind": "AudioClip", "name": "sine1k.wav",
     "start": 86400, "end": 86640.0, "duration": 240.0, "src_in": 0.0, "src_out": 240.0,
-    "color": "Orange", "fade_in": 48.0, "fade_out": 24.0, "volume_db": -6.0,
+    "color": "Orange", "flags": 0, "enabled": true, "fade_in": 48.0, "fade_out": 24.0, "volume_db": -6.0,
     "volume_db_keyframes": [{"frame": 48, "value": 0.0, "flags": 786432}],
     "clip_plugins": [{"plugin": "Voice Isolation", "params": {"amount": {"value": "55.0", "raw": 0.55, "conf": "two_point"}}}],
     "start_tc": "01:00:00:00"},
    {"kind": "Transition", "transition": "Cross Fade 0DB", "alignment": "centered on edit point", "…": "…"}],
   "markers": [{"frame": 86448, "offset": 48, "color": "Red", "name": "Cut here",
-               "note": "…", "duration": 1, "custom_data": ""}]}]
+               "note": "…", "duration": 1, "custom_data": ""}],
+  "markers_unreadable": false,
+  "tracks": [{"name": "Track1", "type": "audio", "index": 1, "flags": 0, "enabled": true}]}]
 ```
 
 | キー | 意味 |
@@ -89,8 +91,11 @@ strips:
 | `clip_plugins` | クリップ内蔵FX（Voice Isolation・Dialogue Leveler）。記録があれば有効 |
 | `start_tc` | `start` のタイムコード（`.drp` のみ） |
 | `markers[].frame`・`offset` | タイムライン上の絶対フレーム／タイムライン開始からのフレーム |
+| `markers_unreadable` | `true`＝マーカーの記録はあるが復号できなかった（このとき `markers` は `[]`）。`false` で `[]` ならマーカーなし。[クリップと編集](clips-edits.md#markers-unreadable) 参照 |
+| `flags`・`enabled`（項目） | 項目に保存された `Flags` と、ビット `0x2`（クリップ無効）が立っていれば `false`。`Flags` がなければ `null` |
+| `tracks` | `[{name, type, index, flags, enabled}]`：タイムラインの全トラック。`type` は `"audio"`／`"video"`、トラックの `<Flags>` のビット `0x2` が立っていれば `enabled` は `false`（`<Flags>` がなければ `null`）。`.drp` のみで、`Project.db` では `null`。[トラックとクリップの有効／無効](clips-edits.md#track-and-clip-enable-state) 参照 |
 
-`fps` と `start_frame` は `.drp` から得ます。`Project.db` では `null` で、マーカーは `offset` だけを持ちます。詳しくは [クリップと編集](clips-edits.md)。
+`fps`・`start_frame`・`tracks` は `.drp` から得ます。`Project.db` では `null` で、マーカーは `offset` だけを持ちます。詳しくは [クリップと編集](clips-edits.md)。
 
 ## drpkit compose
 
@@ -147,6 +152,11 @@ band1は30〜399 Hz、band6は1400〜22000 Hz、band2〜5は30〜22000 Hz。
 直接入力・書き出し・読み戻した対照試験でも再現しました。
 書き込み時には注意をstderrへ出します。再出力したファイルを `--verify-eq` で照合してください。
 これは読み取り専用で、一致なら終了コード0、不一致なら1、指定エラーなら2です。
+
+Resolve Studio 21.2.0.6 では、`--set` で書いた帯域1の周波数（Track 2、項目 `0x0F1`＝160 Hz）が
+保たれず、書き出し直したファイルでは 70 Hz でした（21.1.1 では 160 Hz のまま）。原因は未解明です
+（[未解読](unresolved.md)）。21.2 では `--eq-freq` そのものは確かめ直していません。書いた周波数に頼る前に、
+読み込み後に書き出して `--verify-eq`（または `read`）で確かめてください。
 
 WindowsのCLI出力はUTF-8です。呼び出し元で出力を読む際もUTF-8を明示してください。Resolve 19形式のタイムラインマーカーと、既定名の編集トラック（`@A1`等）も読み取ります。
 

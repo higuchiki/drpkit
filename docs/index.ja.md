@@ -36,7 +36,7 @@ drpkit compose TEMPLATE.drp OUT.drp --cuts cuts.json \
 drpkit write IN.drp OUT.drp --set 'Track1:0x10d=51996'
 ```
 
-macOS の Resolve Studio 21.1.1 で確認。無料版は Windows 11 の DaVinci Resolve 19.1.3（build 7）・Python 3.10.6 で、読み取り・`write`・`compose` を確認しました（[検証](verification.md)）。21.1.1 の無料版を含むほかの版は未検証です。ファイルだけを扱い、Resolve 本体やスクリプトAPIは一切使いません。
+macOS の Resolve Studio 21.1.1 で確認。macOS の Resolve Studio 21.2.0.6 では一部を確かめ直し、writer の1つの値と 0 値の保存が違いました（[検証](verification.md#studio-212)）。無料版は Windows 11 の DaVinci Resolve 19.1.3（build 7）・Python 3.10.6 で、読み取り・`write`・`compose` を確認しました（[検証](verification.md)）。21.1.1 の無料版を含むほかの版は未検証です。ファイルだけを扱い、Resolve 本体やスクリプトAPIは一切使いません。
 
 ## 対応範囲
 
@@ -45,9 +45,9 @@ macOS の Resolve Studio 21.1.1 で確認。無料版は Windows 11 の DaVinci 
 | ストリップ基本 | フェーダー・ミュート・ソロ・パン・ルーティング・Busチャンネル数・StripID | 生の値（`write`） |
 | 内蔵EQ・Dynamics | 各バンド・ノブを画面表示値に換算 | 生の値 |
 | プラグイン | De-Esser・Vocal Channel・Limiter・Voice Isolation・Dialogue Leveler | `compose` でバイト単位保持 |
-| クリップ | 位置・フェード・色・キーフレーム・クリップFX | 位置・ソースIn/Out・メディア・色・フェード・ボリュームキーフレーム |
+| クリップ | 位置・フェード・色・キーフレーム・クリップFX・クリップとトラックの有効／無効 | 位置・ソースIn/Out・メディア・色・フェード・ボリュームキーフレーム |
 | タイムラインマーカー | フレーム・色（16色）・名前・ノート・長さ | 同上 |
-| 未解読 | トラックのオートメーション、キーフレームのフラグ、プラグインのバイパス、Busのソロ、トラック単位のDialogue Leveler | |
+| 未解読 | トラックのオートメーション、キーフレームのフラグ、プラグインのバイパス、Busのパン、トラック単位のDialogue Leveler | |
 
 項目番号つきの全一覧：[Fairlight ミキサー](fairlight-model.md)・未解決の点：[未解読](unresolved.md)
 

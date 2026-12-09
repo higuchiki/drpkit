@@ -278,7 +278,8 @@ def plugins(b):
                 continue
             params[nm.decode()] = struct.unpack_from("<f", b, q + 64)[0]
         out.append({"name": m.group(1).decode(), "kind": "bus" if kind == 7 else "track",
-                    "column": col, "slot": slot, "params": params, "state": plugin_state(b, s)})
+                    "column": col, "slot": slot, "params": params, "state": plugin_state(b, s),
+                    "record_type": tail})
     return out
 
 
@@ -412,6 +413,7 @@ def read(path, timeline=None, show_all=False):
         b = mdl["model"]
         tabs = channel_tables(b)
         strips = []
+        track_cols = None  # column -> strip name of the first track table (aliases applied)
         for tab in tabs:
             names = tab["names"]
             aliases = track_aliases(tab)
@@ -423,6 +425,9 @@ def read(path, timeline=None, show_all=False):
                             names[col] = alias
             if not names or names[0].startswith(("VCA", "Mapping", "Folder")) or names[0] == "":
                 continue
+            if track_cols is None and not names[0].startswith("Bus"):
+                # Built after alias substitution, so unnamed tracks resolve to @A1, @A2, ...
+                track_cols = {i: n for i, n in enumerate(names) if n}
             seen = {}
             for col, nm in enumerate(names):
                 if nm in seen:
@@ -436,14 +441,12 @@ def read(path, timeline=None, show_all=False):
                     vals[spec.get("label", key)] = {"value": text, "raw": raw, "conf": conf}
                 strips.append({"name": nm, "type": "bus" if nm.startswith("Bus") else "track",
                                "column": col, "values": vals, "plugins": []})
-        # プラグインを所属先へ
-        track_cols = {}
-        for tab in tabs:
-            if tab["names"] and not tab["names"][0].startswith(("VCA", "Mapping", "Folder", "Bus")) and tab["names"][0]:
-                track_cols = {i: n for i, n in enumerate(tab["names"])}
-                break
+        # プラグインを所属先へ。実在するストリップ（トラック・Bus）に当たらない記録はストリップを作らず、
+        # orphan_plugin_records に残す（記録の型の意味は未解読なので、型の値では振り分けない）
+        track_cols = track_cols or {}
+        orphans = []
         for pl in plugins(b):
-            owner = ("Bus %d" % (pl["column"] + 1)) if pl["kind"] == "bus" else track_cols.get(pl["column"], "列%d" % pl["column"])
+            owner = ("Bus %d" % (pl["column"] + 1)) if pl["kind"] == "bus" else track_cols.get(pl["column"])
             pspec = cfg["plugins"].get(pl["name"], {})
             dec = {}
             for pname, pv in pl["params"].items():
@@ -462,13 +465,14 @@ def read(path, timeline=None, show_all=False):
             slot = ("内蔵FX(%d)" % pl["slot"]) if pl["slot"] >= 6 else ("Slot%d" % (pl["slot"] + 1))
             entry = {"plugin": pl["name"], "slot": slot, "params": dec}
             for s in strips:
-                if s["name"] == owner:
+                if owner is not None and s["name"] == owner and s["type"] == pl["kind"]:
                     s["plugins"].append(entry)
                     break
             else:
-                strips.append({"name": owner, "type": pl["kind"], "column": pl["column"],
-                               "values": {}, "plugins": [entry]})
-        res.append({"timeline": mdl["timeline"], "seqref": mdl["seqref"], "strips": strips})
+                orphans.append(dict(entry, kind=pl["kind"], column=pl["column"],
+                                    record_type=pl["record_type"]))
+        res.append({"timeline": mdl["timeline"], "seqref": mdl["seqref"], "strips": strips,
+                    "orphan_plugin_records": orphans})
     return res
 
 
@@ -856,7 +860,43 @@ def _items_from_xml(seq_xml):
                         "in": _frames(g("In")) or 0.0, "alignment": g("AlignmentType"),
                         "position": g("Position"), "fx": g("EffectFiltersBA"),
                         "track_index": counts[tkey], "media_path": g("MediaFilePath"), "media_ref": g("MediaRef"),
+                        "flags": int(g("Flags")) if (g("Flags") or "").isdigit() else None,
                         "fields": (re.search(r"^\s*<FieldsBlob>([0-9a-fA-F]*)</FieldsBlob>", ib, re.M) or [None, None])[1]})
+    return out
+
+
+# Bit in <Flags> of Sm2TiTrack: set when the track is switched off in Resolve (track enable button).
+# Observed: tracks disabled with Timeline.SetTrackEnable(..., False) store 2, all others 0.
+# Note: in Project.db the track Flags column stays 0 for disabled tracks, so tracks are reported for .drp only.
+TRACK_DISABLED_FLAG = 0x2
+# Bit in <Flags> of a timeline item (Sm2TiItem / Sm2TiAudioClip): set when the clip is disabled
+# (TimelineItem.SetClipEnabled(False) / "Enable Clip" unticked). Observed: clips replaced by a patch clip on
+# another track carry 2 at exactly the patch clip's start and duration, all other clips 0; including the
+# Flags=2 clips in a re-mix produces audio that is absent from Resolve's own render.
+CLIP_DISABLED_FLAG = 0x2
+
+
+def _enabled(flags, bit):
+    """flags (int or None) -> True / False / None (None = no <Flags> recorded)."""
+    return None if flags is None else not (flags & bit)
+
+
+def tracks_from_xml(seq_xml):
+    """SeqContainer XML -> [{name, type, index, flags, enabled}], including tracks without clips.
+    enabled = TRACK_DISABLED_FLAG is not set in <Flags>; None when the track has no <Flags>."""
+    out, counts = [], {}
+    for tm in re.finditer(r"<Sm2TiTrack DbId=\"[^\"]+\">(.*?)</Sm2TiTrack>", seq_xml, re.S):
+        # drop the items so that their tags (Name, Flags, ...) are not mistaken for the track's own
+        body = re.sub(r"<(Sm2Ti\w+) DbId=\"[^\"]+\">.*?</\1>", "", tm.group(1), flags=re.S)
+        ty = re.search(r"<Type>(\d+)</Type>", body)
+        tkey = ty.group(1) if ty else None
+        counts[tkey] = counts.get(tkey, 0) + 1
+        nm = re.search(r"<UserDefinedName>([^<]*)</UserDefinedName>", body)
+        fl = re.search(r"<Flags>(\d+)</Flags>", body)
+        flags = int(fl.group(1)) if fl else None
+        out.append({"name": nm.group(1) if nm and nm.group(1) else "@%s%d" % ("A" if tkey == "1" else "V", counts[tkey]),
+                    "type": "audio" if tkey == "1" else "video", "index": counts[tkey], "flags": flags,
+                    "enabled": _enabled(flags, TRACK_DISABLED_FLAG)})
     return out
 
 
@@ -903,8 +943,9 @@ def edits_from_drp(path, cmap, mcolors=None):
             items = _items_from_xml(x)
             for it in items:
                 it["color"] = colors.get(it["id"])
-            res.append({"timeline": tl_name, "fps": fps, "items": items, "markers": markers.get(seq_id),
-                        "start_frame": start_frame})
+            # markers: [] = the timeline has none, None = present but unreadable (see stderr)
+            res.append({"timeline": tl_name, "fps": fps, "items": items, "markers": markers.get(seq_id, []),
+                        "start_frame": start_frame, "tracks": tracks_from_xml(x)})
     return res
 
 
@@ -922,31 +963,45 @@ def edits_from_db(path, cmap, mcolors=None):
     markers = {}
     try:
         for fb, owner in con.execute("select FieldsBlob, BlobOwner from BtLockableBlob where FieldsBlob is not null"):
-            payload = lockable_payload(bytes(fb))
+            try:
+                payload = lockable_payload(bytes(fb))
+            except ValueError as e:
+                # None = present but unreadable; only matters when the owner is a timeline's sequence
+                markers[owner] = None
+                sys.stderr.write("マーカーを読めない（%s）\n" % e)
+                continue
             if payload is not None and owner not in colors:
                 ms = decode_markers(payload, mcolors)
                 if ms:
                     markers[owner] = ms
     except (sqlite3.Error, ValueError):
         pass
+    try:
+        item_cols = {r[1] for r in con.execute("pragma table_info(Sm2TiItem)")}
+    except sqlite3.Error:
+        item_cols = set()
+    flags_col = "i.Flags" if "Flags" in item_cols else "NULL"
     res = []
     for tl_name, seq in con.execute("select Name, Sequence from Sm2Timeline"):
         items = []
         q = ("select k.Type, k.UserDefinedName, i.DbType, i.Sm2TiItem_id, i.Name, i.PrettyType, i.Start, i.Duration, "
-             "i.\"In\", i.AlignmentType, i.Position, i.EffectFiltersBA, i.FieldsBlob, k.rowid from Sm2TiItem i join Sm2TiTrack k on i.Sm2TiTrack_id = k.Sm2TiTrack_id "
+             "i.\"In\", i.AlignmentType, i.Position, i.EffectFiltersBA, i.FieldsBlob, k.rowid, " + flags_col + " "
+             "from Sm2TiItem i join Sm2TiTrack k on i.Sm2TiTrack_id = k.Sm2TiTrack_id "
              "where k.Sequence = ? order by k.rowid")
         rows_ = list(con.execute(q, (seq,)))
         # Start は text 列（'整数|端数' 形式を含む）で SQL の並びは辞書順になるため、トラック順を保って数値で並べる
         rows_.sort(key=lambda r: (r[13], _frames(r[6]) if r[6] not in (None, "") else float("inf")))
-        for ty, tn, kind, iid, nm, pt, st, du, inn, al, po, fx, fb, _krow in rows_:
+        for ty, tn, kind, iid, nm, pt, st, du, inn, al, po, fx, fb, _krow, ifl in rows_:
             items.append({"track_type": "audio" if ty == 1 else "video", "track": tn or "", "kind": kind, "id": iid,
                           "name": nm, "pretty": pt, "start": _frames(st, True), "duration": _frames(du),
                           "in": _frames(inn) or 0.0,
                           "alignment": str(al) if al is not None else None, "position": str(po) if po is not None else None,
                           "color": colors.get(iid), "fx": bytes(fx) if fx else None,
-                          "fields": bytes(fb) if fb else None})
+                          "fields": bytes(fb) if fb else None, "flags": int(ifl) if ifl is not None else None})
         if items:
-            res.append({"timeline": tl_name, "fps": None, "items": items, "markers": markers.get(seq), "start_frame": None})
+            # tracks: None = not available (Project.db keeps track Flags at 0 even for disabled tracks)
+            res.append({"timeline": tl_name, "fps": None, "items": items, "markers": markers.get(seq, []), "start_frame": None,
+                        "tracks": None})
     con.close()
     return res
 
@@ -969,7 +1024,8 @@ def read_edits(path, timeline=None):
             row = {"track": it["track"], "type": it["track_type"], "kind": it["kind"].replace("Sm2Ti", ""),
                    "name": it["name"], "start": st, "end": (st + du) if st is not None and du is not None else None,
                    "duration": du, "src_in": it["in"], "src_out": (it["in"] + du) if du is not None else None,
-                   "color": it.get("color")}
+                   "color": it.get("color"), "flags": it.get("flags"),
+                   "enabled": _enabled(it.get("flags"), CLIP_DISABLED_FLAG)}
             fx = it.get("fx")
             if isinstance(fx, str):
                 fx = binascii.unhexlify(fx) if fx else None
@@ -993,7 +1049,8 @@ def read_edits(path, timeline=None):
             mk["frame"] = mk["offset"] + tl["start_frame"] if tl.get("start_frame") is not None else None
             marks.append(mk)
         out.append({"timeline": tl["timeline"], "fps": tl["fps"], "start_frame": tl.get("start_frame"),
-                    "items": rows, "markers": marks})
+                    "items": rows, "markers": marks, "markers_unreadable": tl.get("markers", []) is None,
+                    "tracks": tl.get("tracks")})
     return out
 
 
@@ -1025,12 +1082,21 @@ def edits_markdown(res):
     lines = []
     for tl in res:
         lines.append("## タイムライン：%s（%s fps）" % (tl["timeline"], tl["fps"]))
+        if tl.get("markers_unreadable"):
+            lines.append("警告：このタイムラインにはマーカーがあるが読めない（理由は標準エラー出力。zstd 圧縮なら Python 3.14 以上か "
+                         "`pip install zstandard` が必要）。下にマーカーの表は出ない")
+        off = ["%s（%s%d）" % (t["name"], "A" if t["type"] == "audio" else "V", t["index"])
+               for t in tl.get("tracks") or [] if t.get("enabled") is False]
+        if off:
+            lines.append("無効トラック：%s" % "、".join(off))
         lines.append("| トラック | 種類 | 名前 | 開始 | 終了 | 長さ | ソースIn | ソースOut | 色 | フェードIn | フェードOut | フェードカーブ | クリップ音量 | 音量キーフレーム | クリップFX | 備考 |")
         lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         for r in tl["items"]:
             note = ""
             if r["kind"] == "Transition":
                 note = "%s／配置=%s" % (r.get("transition"), r.get("alignment"))
+            if r.get("enabled") is False:
+                note = "／".join(x for x in (note, "クリップ無効") if x)
             # フレーム値は端数（例 216264.5117）を保つ。%g は6桁で丸めて端数を落とすため小数4桁で出す
             f = lambda v: "" if v is None else ((("%.4f" % v).rstrip("0").rstrip(".")) if isinstance(v, float) else str(v))
             lines.append("| %s | %s | %s | %s%s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
@@ -1075,6 +1141,13 @@ def to_markdown(res):
             for p in s["plugins"]:
                 ps = "、".join("%s=%s%s" % (k, v["value"], CONF_MARK.get(v["conf"], "")) for k, v in p["params"].items())
                 lines.append("- プラグイン %s %s：%s" % (p["slot"], p["plugin"], ps))
+        orphans = tl.get("orphan_plugin_records") or []
+        if orphans:
+            lines.append("\n### ストリップに当たらないプラグイン記録（参考・%d件）" % len(orphans))
+            for p in orphans:
+                ps = "、".join("%s=%s%s" % (k, v["value"], CONF_MARK.get(v["conf"], "")) for k, v in p["params"].items())
+                lines.append("- %s・列%d・%s %s（記録の型 %d）：%s" % (p["kind"], p["column"], p["slot"], p["plugin"],
+                                                              p["record_type"], ps))
         lines.append("")
     lines.append("記号：無印=直読（既知値と独立照合済み）／²=2点較正／※=画面照合表／?=1点のみ・範囲仮定／✗=未較正・意味未確定")
     return "\n".join(lines)

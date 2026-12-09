@@ -88,6 +88,19 @@ When the new file has a different channel count than the template's media (mono 
 
 A cut row with its own `media` creates a new media-pool item, cloned from the track's template item under fresh ids (item `DbId`, embedded `BtAudioInfo` `DbId` — also renamed inside the channel mapping, where it is stored as UTF-16 — and `UniqueMediaPoolItemId`), then filled with that file's metadata. The same file on two tracks, and one media-pool item shared by two template tracks, are refused.
 
+## How Resolve plays and imports some files {#playback-and-import}
+
+These are observations about Resolve itself, not about drpkit. They matter when you compute positions with `ffmpeg` and place the file with `compose` or the scripting API.
+
+| Format | Observed (Resolve Studio 21.2, 60 fps timeline) |
+|---|---|
+| MP3 | plays **2257 samples (47.0 ms at 48 kHz) later** than `ffmpeg` decodes the same file (`ffmpeg` honours the gapless start; Resolve does not). Measured by rendering 20 s of audio and cross-correlating it with the same span decoded by `ffmpeg`; the offset was constant over the whole file. Decoding the MP3 to WAV with `ffmpeg` first removed it. The split into encoder delay + one MP3 frame is a guess |
+| M4A (AAC), FLAC, WAV | 0 samples (WAV also at 96 kHz) |
+| `.aifc` (`pcm_s24be`) | `MediaPool.ImportMedia` returned an empty list (also through an `.aif` link) |
+| Broadcast WAV with a time reference (from a field recorder) | imported as a **29.97 fps** clip in a 60 fps project: API start / end frames are in 29.97 fps units (about two timeline frames per step) and `MediaPoolItem.SetClipProperty("FPS", …)` returned `False`. The same audio rewritten by `ffmpeg` without the metadata (`-map_metadata -1 -write_bext 0`, audio MD5 unchanged) imported at 60 fps |
+
+The other direction: an MP3 **rendered by** Resolve carries no gapless information, so `ffmpeg` reads it 2256 samples (47.0 ms) late. Subtract this when you align against Resolve's MP3 render. Whether a project written by `compose` with a broadcast WAV behaves like an imported one was not checked.
+
 ## Verification
 
 Media metadata for all 28 combinations (WAV 16/24/32f, FLAC 16/24, AAC, MP3 × 44.1/48 kHz × mono/stereo) is compared field by field with Resolve's own exports of the same files (`tests/compose/formats/`). 56 composed projects covering all 28 combinations were imported into Resolve 21.1.1 with every clip *Online* at the requested positions, In points and fades, audible on both channels.
